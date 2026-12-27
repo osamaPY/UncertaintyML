@@ -13,9 +13,11 @@ from uncertaintyml import (
     conformal_prediction_sets,
     conformal_quantile,
     expected_calibration_error,
+    fit_temperature,
     interval_coverage,
     lac_scores,
     maximum_calibration_error,
+    temperature_scale,
 )
 
 
@@ -40,6 +42,13 @@ def main():
         f"ece {expected_calibration_error(test_probs, y_test):.3f}, "
         f"mce {maximum_calibration_error(test_probs, y_test):.3f}, "
         f"brier {brier_score(test_probs, y_test):.3f}"
+    )
+    temperature = fit_temperature(cal_probs, y_cal)
+    scaled_probs = temperature_scale(test_probs, temperature)
+    print(
+        f"temperature scaling: T {temperature:.3f}, "
+        f"ece {expected_calibration_error(test_probs, y_test):.3f} -> "
+        f"{expected_calibration_error(scaled_probs, y_test):.3f}"
     )
     q = conformal_quantile(lac_scores(cal_probs, y_cal), alpha=0.1)
     sets = conformal_prediction_sets(test_probs, q)

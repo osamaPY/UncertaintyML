@@ -86,3 +86,81 @@ def brier_score(probs, labels):
     one_hot = np.zeros_like(probs)
     one_hot[np.arange(probs.shape[0]), labels] = 1.0
     return float(np.mean(np.sum((probs - one_hot) ** 2, axis=1)))
+
+
+def _validate_temperature(temperature, name="temperature"):
+    if isinstance(temperature, bool) or not isinstance(
+        temperature, (int, float, np.integer, np.floating)
+    ):
+        raise ValueError(f"{name} must be a positive real number")
+    temperature = float(temperature)
+    if not math.isfinite(temperature) or temperature <= 0.0:
+        raise ValueError(f"{name} must be a positive real number")
+    return temperature
+
+
+def temperature_scale(probs, temperature):
+    """Rescale probabilities with p_i^(1/T) / sum_j p_j^(1/T).
+
+    T > 1 flattens the distribution and T < 1 sharpens it; T = 1 returns the
+    input unchanged. Zero probabilities stay zero.
+    """
+    probs = validate_probabilities(probs)
+    temperature = _validate_temperature(temperature)
+    with np.errstate(divide="ignore"):
+        logits = np.log(probs)
+    scaled = logits / temperature
+    row_max = np.max(scaled, axis=1, keepdims=True)
+    exp_values = np.exp(scaled - row_max)
+    return exp_values / exp_values.sum(axis=1, keepdims=True)
+
+
+def _scaled_nll(logits, labels, beta):
+    scaled = beta * logits
+    row_max = np.max(scaled, axis=1, keepdims=True)
+    log_sum = row_max[:, 0] + np.log(np.sum(np.exp(scaled - row_max), axis=1))
+    true = scaled[np.arange(logits.shape[0]), labels]
+    return float(np.mean(log_sum - true))
+
+
+def fit_temperature(probs, labels, min_temperature=0.05, max_temperature=20.0):
+    """Pick the temperature that minimizes negative log-likelihood.
+
+    Minimizes the mean negative log-likelihood of the rescaled probabilities
+    over T in [min_temperature, max_temperature]. The loss is convex in 1 / T,
+    so a golden-section search finds the optimum. Rows whose true-class
+    probability is zero are rejected because their loss is infinite for every
+    temperature.
+    """
+    probs = validate_probabilities(probs)
+    labels = validate_labels(labels, probs.shape[0], probs.shape[1])
+    min_temperature = _validate_temperature(min_temperature, "min_temperature")
+    max_temperature = _validate_temperature(max_temperature, "max_temperature")
+    if min_temperature >= max_temperature:
+        raise ValueError("min_temperature must be less than max_temperature")
+    true_probs = probs[np.arange(probs.shape[0]), labels]
+    if np.any(true_probs <= 0.0):
+        raise ValueError("true class probability must be positive")
+    with np.errstate(divide="ignore"):
+        logits = np.log(probs)
+    # Search in beta = 1 / T where the NLL is convex.
+    low = 1.0 / max_temperature
+    high = 1.0 / min_temperature
+    ratio = (math.sqrt(5.0) - 1.0) / 2.0
+    x1 = high - ratio * (high - low)
+    x2 = low + ratio * (high - low)
+    f1 = _scaled_nll(logits, labels, x1)
+    f2 = _scaled_nll(logits, labels, x2)
+    for _ in range(100):
+        if f1 <= f2:
+            high = x2
+            x2, f2 = x1, f1
+            x1 = high - ratio * (high - low)
+            f1 = _scaled_nll(logits, labels, x1)
+        else:
+            low = x1
+            x1, f1 = x2, f2
+            x2 = low + ratio * (high - low)
+            f2 = _scaled_nll(logits, labels, x2)
+    beta = (low + high) / 2.0
+    return 1.0 / beta
