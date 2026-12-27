@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UncertaintyML report</title>
+<style>
+body { max-width: 760px; margin: 2rem auto; padding: 0 1rem;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5; color: #111; background: #fff; }
+h1 { font-size: 1.6rem; font-weight: 600; }
+h2 { font-size: 1.2rem; font-weight: 600; margin-top: 2rem; }
+table { border-collapse: collapse; margin: 1rem 0; font-size: 0.95rem; }
+th, td { border: 1px solid #bbb; padding: 0.3rem 0.6rem; text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+figure { margin: 1.5rem 0; }
+figcaption { font-size: 0.9rem; color: #333; }
+svg { display: block; max-width: 100%; height: auto; }
+.axis { stroke: #111; stroke-width: 1; }
+.diag { stroke: #777; stroke-width: 1; stroke-dasharray: 4 4; }
+.tick, .label { font-size: 11px; fill: #111; }
+</style>
+</head>
+<body>
+<h1>UncertaintyML report</h1>
+<p>This page checks the library on fixed synthetic problems: reliability of
+random forest probabilities before and after temperature scaling, split
+conformal interval and set coverage, and what happens to coverage when the test
+distribution is shifted away from calibration. The numbers are deterministic
+for the fixed seeds; regenerate the page with
+<code>python reports/build_report.py</code>.</p>
+
+<h2>Calibration</h2>
+<p>A random forest with at least five samples per leaf is underconfident on
+this three-class problem: in most bins the observed accuracy is above the mean
+confidence. Temperature scaling fits one scalar on a calibration split
+(T = 0.697) and sharpens the probabilities. It
+reduces ECE from 0.078 to
+0.037 and the Brier score from
+0.255 to
+0.250, while MCE moves from
+0.116 to
+0.233. That is expected: the fit minimizes
+negative log-likelihood, not the worst-bin gap.</p>
+<figure>
+<svg viewBox="0 0 420 360" role="img" aria-label="reliability diagram before and after temperature scaling">
+<line class="axis" x1="50.0" y1="315.0" x2="400.0" y2="315.0"/>
+<line class="axis" x1="50.0" y1="315.0" x2="50.0" y2="15.0"/>
+<line class="diag" x1="50.0" y1="315.0" x2="400.0" y2="15.0"/>
+<text class="tick" x="50.0" y="333.0" text-anchor="middle">0.0</text>
+<text class="tick" x="42.0" y="319.0" text-anchor="end">0.0</text>
+<text class="tick" x="225.0" y="333.0" text-anchor="middle">0.5</text>
+<text class="tick" x="42.0" y="169.0" text-anchor="end">0.5</text>
+<text class="tick" x="400.0" y="333.0" text-anchor="middle">1.0</text>
+<text class="tick" x="42.0" y="19.0" text-anchor="end">1.0</text>
+<polyline fill="none" stroke="#1f6f8b" stroke-width="1.5" points="182.1,207.9 211.0,162.0 243.3,145.6 278.6,140.9 314.4,53.5 348.5,31.8 375.3,19.4"/>
+<circle cx="179.6" cy="205.4" r="3.5" fill="#1f6f8b"/>
+<circle cx="208.5" cy="159.5" r="3.5" fill="#1f6f8b"/>
+<circle cx="240.8" cy="143.1" r="3.5" fill="#1f6f8b"/>
+<circle cx="276.1" cy="138.4" r="3.5" fill="#1f6f8b"/>
+<circle cx="311.9" cy="51.0" r="3.5" fill="#1f6f8b"/>
+<circle cx="346.0" cy="29.3" r="3.5" fill="#1f6f8b"/>
+<circle cx="372.8" cy="16.9" r="3.5" fill="#1f6f8b"/>
+<polyline fill="none" stroke="#d17a22" stroke-width="1.5" points="181.5,272.1 212.5,159.4 243.2,143.1 279.7,166.5 314.8,136.5 350.4,55.7 383.4,27.2"/>
+<rect x="180.5" y="271.1" width="7" height="7" fill="#d17a22"/>
+<rect x="211.5" y="158.4" width="7" height="7" fill="#d17a22"/>
+<rect x="242.2" y="142.1" width="7" height="7" fill="#d17a22"/>
+<rect x="278.7" y="165.5" width="7" height="7" fill="#d17a22"/>
+<rect x="313.8" y="135.5" width="7" height="7" fill="#d17a22"/>
+<rect x="349.4" y="54.7" width="7" height="7" fill="#d17a22"/>
+<rect x="382.4" y="26.2" width="7" height="7" fill="#d17a22"/>
+<text class="label" x="225.0" y="352" text-anchor="middle">mean confidence in bin</text>
+<text class="label" x="14" y="165.0" text-anchor="middle" transform="rotate(-90 14 165.0)">accuracy</text>
+</svg>
+<figcaption>Top-label reliability diagram on the held-out split. Circles are
+before temperature scaling, squares are after; the dashed diagonal is perfect
+calibration. Bins are equal width over [0, 1].</figcaption>
+</figure>
+<table>
+<thead><tr><th>variant</th><th>T</th><th>ECE</th><th>MCE</th><th>Brier</th></tr></thead>
+<tbody>
+<tr><td>random forest</td><td>1.000</td><td>0.078</td><td>0.116</td><td>0.255</td></tr>
+<tr><td>temperature scaled</td><td>0.697</td><td>0.037</td><td>0.233</td><td>0.250</td></tr>
+</tbody>
+</table>
+
+<h2>Conformal coverage</h2>
+<p>Both conformal constructions are fit on a separate calibration split and
+evaluated on a held-out test split of 1500 points. On exchangeable data the
+empirical coverage stays close to the target, which is the finite-sample
+guarantee the conformal quantile uses.</p>
+<figure>
+<svg viewBox="0 0 460 380" role="img" aria-label="empirical coverage against target coverage">
+<line class="axis" x1="55.0" y1="335.0" x2="440.0" y2="335.0"/>
+<line class="axis" x1="55.0" y1="335.0" x2="55.0" y2="15.0"/>
+<line class="diag" x1="55.0" y1="215.0" x2="440.0" y2="15.0"/>
+<text class="tick" x="132.0" y="353.0" text-anchor="middle">0.8</text>
+<text class="tick" x="286.0" y="353.0" text-anchor="middle">0.9</text>
+<text class="tick" x="440.0" y="353.0" text-anchor="middle">1.0</text>
+<text class="tick" x="47.0" y="339.0" text-anchor="end">0.6</text>
+<text class="tick" x="47.0" y="259.0" text-anchor="end">0.7</text>
+<text class="tick" x="47.0" y="179.0" text-anchor="end">0.8</text>
+<text class="tick" x="47.0" y="99.0" text-anchor="end">0.9</text>
+<text class="tick" x="47.0" y="19.0" text-anchor="end">1.0</text>
+<polyline fill="none" stroke="#1f6f8b" stroke-width="1.5" points="132.0,184.6 286.0,97.4 363.0,58.2 409.2,29.4 424.6,22.2"><title>regression intervals</title></polyline>
+<circle cx="132.0" cy="184.6" r="3.5" fill="#1f6f8b"/>
+<circle cx="286.0" cy="97.4" r="3.5" fill="#1f6f8b"/>
+<circle cx="363.0" cy="58.2" r="3.5" fill="#1f6f8b"/>
+<circle cx="409.2" cy="29.4" r="3.5" fill="#1f6f8b"/>
+<circle cx="424.6" cy="22.2" r="3.5" fill="#1f6f8b"/>
+<polyline fill="none" stroke="#d17a22" stroke-width="1.5" points="132.0,181.4 286.0,104.1 363.0,57.7 409.2,32.1 424.6,21.4"><title>classification sets</title></polyline>
+<circle cx="132.0" cy="181.4" r="3.5" fill="#d17a22"/>
+<circle cx="286.0" cy="104.1" r="3.5" fill="#d17a22"/>
+<circle cx="363.0" cy="57.7" r="3.5" fill="#d17a22"/>
+<circle cx="409.2" cy="32.1" r="3.5" fill="#d17a22"/>
+<circle cx="424.6" cy="21.4" r="3.5" fill="#d17a22"/>
+<polyline fill="none" stroke="#4f7d46" stroke-width="1.5" points="132.0,344.6 286.0,270.2 363.0,230.2 409.2,180.6 424.6,134.2"><title>regression intervals, feature shift</title></polyline>
+<circle cx="132.0" cy="344.6" r="3.5" fill="#4f7d46"/>
+<circle cx="286.0" cy="270.2" r="3.5" fill="#4f7d46"/>
+<circle cx="363.0" cy="230.2" r="3.5" fill="#4f7d46"/>
+<circle cx="409.2" cy="180.6" r="3.5" fill="#4f7d46"/>
+<circle cx="424.6" cy="134.2" r="3.5" fill="#4f7d46"/>
+<text class="label" x="247.5" y="372" text-anchor="middle">target coverage</text>
+<text class="label" x="14" y="175.0" text-anchor="middle" transform="rotate(-90 14 175.0)">empirical coverage</text>
+</svg>
+<figcaption>Empirical coverage against target coverage on the held-out split.
+Blue is regression intervals, orange is classification prediction sets, green
+is regression intervals after shifting the first test feature by
++3.0. The dashed diagonal is exact coverage.</figcaption>
+</figure>
+<table>
+<thead><tr><th>target coverage</th><th>interval coverage</th><th>mean interval width</th><th>set coverage</th><th>mean set size</th></tr></thead>
+<tbody>
+<tr><td>0.80</td><td>0.788</td><td>2.83</td><td>0.792</td><td>0.94</td></tr>
+<tr><td>0.90</td><td>0.897</td><td>3.62</td><td>0.889</td><td>1.15</td></tr>
+<tr><td>0.95</td><td>0.946</td><td>4.23</td><td>0.947</td><td>1.44</td></tr>
+<tr><td>0.98</td><td>0.982</td><td>5.11</td><td>0.979</td><td>1.80</td></tr>
+<tr><td>0.99</td><td>0.991</td><td>5.96</td><td>0.992</td><td>2.20</td></tr>
+</tbody>
+</table>
+
+<h2>Feature shift</h2>
+<p>For the shift experiment the test features are drawn from the same
+regression as the calibration data, then the first feature gets a constant
+offset of +3.0. Many shifted test points fall outside the
+range the trees were trained on, and trees cannot extrapolate: residuals grow
+while the calibration quantile stays the same. At target coverage
+0.95 the interval coverage drops from 0.946 to
+0.731, and at 0.99 from 0.991 to
+0.851. Split conformal coverage depends on calibration and test
+points being exchangeable; this experiment breaks that assumption on purpose.</p>
+<table>
+<thead><tr><th>target coverage</th><th>interval coverage</th><th>shifted coverage</th></tr></thead>
+<tbody>
+<tr><td>0.80</td><td>0.788</td><td>0.588</td></tr>
+<tr><td>0.90</td><td>0.897</td><td>0.681</td></tr>
+<tr><td>0.95</td><td>0.946</td><td>0.731</td></tr>
+<tr><td>0.98</td><td>0.982</td><td>0.793</td></tr>
+<tr><td>0.99</td><td>0.991</td><td>0.851</td></tr>
+</tbody>
+</table>
+
+<h2>Notes</h2>
+<ul>
+<li>The datasets, splits and hyperparameters are fixed; each experiment is one
+split, not a repeated-study estimate of variance.</li>
+<li>Reliability bins use the top label only, and temperature scaling is one
+global scalar for all classes.</li>
+<li>The report does not cover weighted or adaptive conformal methods that try
+to handle distribution shift.</li>
+</ul>
+</body>
+</html>
