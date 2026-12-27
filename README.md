@@ -1,5 +1,7 @@
 # UncertaintyML
 
+Live report: <https://osamapy.github.io/UncertaintyML/>
+
 Small Python library for checking whether classifier probabilities are
 calibrated and for building split conformal prediction intervals and sets.
 The math is written out in the docstrings and checked by the tests.
@@ -81,6 +83,23 @@ negative log-likelihood and rescales probabilities as
 already close to calibrated, so scaling moves test ECE slightly up instead of
 down.
 
+## Report
+
+`docs/index.html` shows a reliability diagram before and after temperature
+scaling for a random forest (ECE 0.078 -> 0.037, MCE 0.116 -> 0.233),
+conformal coverage against the target level for regression intervals and
+classification sets, and a feature-shift experiment where interval coverage at
+a 0.95 target drops from 0.946 to 0.731. The shift example breaks the
+exchangeability assumption on purpose.
+
+Regenerate it with:
+
+```powershell
+python reports/build_report.py
+```
+
+Each experiment is one fixed synthetic split, not a repeated-study estimate.
+
 ## Method notes
 
 - Reliability bins are equal-width over `[0, 1]`. A bin is `[lower, upper)`
@@ -112,7 +131,8 @@ boundaries, manual ECE/MCE/Brier calculations, conformal quantile ranks and
 floating-point edge cases, interval and set construction, input validation,
 and seeded exchangeable coverage checks for intervals and prediction sets.
 `tests/test_temperature.py` covers the scaling formula, temperature recovery
-on synthetic data, bounds, and validation.
+on synthetic data, bounds, and validation. `tests/test_report.py` checks the
+report experiments and the self-contained HTML output.
 
 ## Limitations
 
@@ -121,4 +141,5 @@ on synthetic data, bounds, and validation.
   calibration methods yet.
 - Split conformal only. No cross-conformal, conformalized quantile regression,
   or adaptive sets, and no PyTorch models in the demo.
-- No calibration plots or distribution-shift experiments in this repo yet.
+- The report's distribution-shift experiment is one synthetic feature shift;
+  there are no weighted or adaptive conformal methods for shift.
