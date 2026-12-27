@@ -7,7 +7,8 @@ The math is written out in the docstrings and checked by the tests.
 ## What is in it
 
 - `calibration.py`: top-label reliability bins, expected calibration error
-  (ECE), maximum calibration error (MCE), and multiclass Brier score.
+  (ECE), maximum calibration error (MCE), multiclass Brier score, and
+  temperature scaling.
 - `conformal.py`: split conformal quantile for absolute residuals, regression
   intervals, LAC nonconformity scores, classification prediction sets, and
   interval coverage.
@@ -69,9 +70,16 @@ Output on the fixed seeds:
 
 ```text
 classification: ece 0.019, mce 0.045, brier 0.369
+temperature scaling: T 1.036, ece 0.019 -> 0.023
 conformal 90% sets: coverage 0.893, mean size 1.52
 conformal 90% intervals: coverage 0.902, mean width 97.35
 ```
+
+Temperature scaling fits one scalar on a calibration split by minimizing
+negative log-likelihood and rescales probabilities as
+`p_i^(1/T) / sum_j p_j^(1/T)`. On the demo the logistic regression model is
+already close to calibrated, so scaling moves test ECE slightly up instead of
+down.
 
 ## Method notes
 
@@ -83,6 +91,9 @@ conformal 90% intervals: coverage 0.902, mean width 97.35
 - The Brier score is the multiclass form
   `mean(sum_k (p_k - y_k)^2)`, which is twice the single-probability binary
   Brier score.
+- Temperature scaling keeps zero probabilities at zero and preserves the
+  predicted class. `fit_temperature` searches `T` in `[0.05, 20]` (loss is
+  convex in `1/T`) and rejects rows where the true class probability is zero.
 - The split conformal quantile is the `ceil((n + 1) * (1 - alpha))`-th
   smallest calibration score. If that rank exceeds `n`, it returns `inf` so
   the interval or set covers every label. The finite-sample guarantee assumes
@@ -100,11 +111,14 @@ The suite checks probability and label validation, reliability bin
 boundaries, manual ECE/MCE/Brier calculations, conformal quantile ranks and
 floating-point edge cases, interval and set construction, input validation,
 and seeded exchangeable coverage checks for intervals and prediction sets.
+`tests/test_temperature.py` covers the scaling formula, temperature recovery
+on synthetic data, bounds, and validation.
 
 ## Limitations
 
-- Calibration metrics only look at the top label; there are no per-class or
-  calibration-method implementations yet.
+- Calibration metrics only look at the top label, and temperature scaling is a
+  single global scalar; there are no per-class, vector or Dirichlet
+  calibration methods yet.
 - Split conformal only. No cross-conformal, conformalized quantile regression,
   or adaptive sets, and no PyTorch models in the demo.
 - No calibration plots or distribution-shift experiments in this repo yet.
