@@ -9,10 +9,12 @@ from sklearn.model_selection import train_test_split
 from uncertaintyml import (
     absolute_residual_scores,
     brier_score,
+    class_temperature_scale,
     conformal_interval,
     conformal_prediction_sets,
     conformal_quantile,
     expected_calibration_error,
+    fit_class_temperatures,
     fit_temperature,
     interval_coverage,
     lac_scores,
@@ -49,6 +51,14 @@ def main():
         f"temperature scaling: T {temperature:.3f}, "
         f"ece {expected_calibration_error(test_probs, y_test):.3f} -> "
         f"{expected_calibration_error(scaled_probs, y_test):.3f}"
+    )
+    class_temps = fit_class_temperatures(cal_probs, y_cal)
+    class_scaled = class_temperature_scale(test_probs, class_temps)
+    print(
+        "class temperatures: T "
+        + " ".join(f"{t:.3f}" for t in class_temps)
+        + f", ece {expected_calibration_error(test_probs, y_test):.3f} -> "
+        f"{expected_calibration_error(class_scaled, y_test):.3f}"
     )
     q = conformal_quantile(lac_scores(cal_probs, y_cal), alpha=0.1)
     sets = conformal_prediction_sets(test_probs, q)
