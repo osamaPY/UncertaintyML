@@ -10,7 +10,7 @@ The math is written out in the docstrings and checked by the tests.
 
 - `calibration.py`: top-label reliability bins, expected calibration error
   (ECE), maximum calibration error (MCE), multiclass Brier score, and
-  temperature scaling.
+  temperature scaling (one scalar or one temperature per class).
 - `conformal.py`: split conformal quantile for absolute residuals, regression
   intervals, LAC nonconformity scores, classification prediction sets, and
   interval coverage.
@@ -22,7 +22,7 @@ Requires Python 3.10+ and NumPy.
 Install the tagged release from GitHub:
 
 ```powershell
-pip install "uncertaintyml @ git+https://github.com/osamaPY/UncertaintyML.git@v0.1.0"
+pip install "uncertaintyml @ git+https://github.com/osamaPY/UncertaintyML.git@v0.2.0"
 ```
 
 For development:
@@ -73,6 +73,7 @@ Output on the fixed seeds:
 ```text
 classification: ece 0.019, mce 0.045, brier 0.369
 temperature scaling: T 1.036, ece 0.019 -> 0.023
+class temperatures: T 1.104 0.952 1.041, ece 0.019 -> 0.017
 conformal 90% sets: coverage 0.893, mean size 1.52
 conformal 90% intervals: coverage 0.902, mean width 97.35
 ```
@@ -113,6 +114,11 @@ Each experiment is one fixed synthetic split, not a repeated-study estimate.
 - Temperature scaling keeps zero probabilities at zero and preserves the
   predicted class. `fit_temperature` searches `T` in `[0.05, 20]` (loss is
   convex in `1/T`) and rejects rows where the true class probability is zero.
+- `class_temperature_scale` applies one temperature per class to
+  log-probabilities, `softmax_k(log(p_ik) / T_k)`. Equal temperatures reduce to
+  `temperature_scale`. `fit_class_temperatures` searches every `T_k` in
+  `[0.05, 20]` with damped Newton steps in `1/T`; it starts from the scalar
+  optimum, so its training loss is never worse than `fit_temperature`.
 - The split conformal quantile is the `ceil((n + 1) * (1 - alpha))`-th
   smallest calibration score. If that rank exceeds `n`, it returns `inf` so
   the interval or set covers every label. The finite-sample guarantee assumes
@@ -130,15 +136,15 @@ The suite checks probability and label validation, reliability bin
 boundaries, manual ECE/MCE/Brier calculations, conformal quantile ranks and
 floating-point edge cases, interval and set construction, input validation,
 and seeded exchangeable coverage checks for intervals and prediction sets.
-`tests/test_temperature.py` covers the scaling formula, temperature recovery
+`tests/test_temperature.py` covers both scaling formulas, temperature recovery
 on synthetic data, bounds, and validation. `tests/test_report.py` checks the
 report experiments and the self-contained HTML output.
 
 ## Limitations
 
-- Calibration metrics only look at the top label, and temperature scaling is a
-  single global scalar; there are no per-class, vector or Dirichlet
-  calibration methods yet.
+- Calibration metrics only look at the top label. Class temperatures rescale
+  log-probabilities per class; there are no vector-scaling or Dirichlet
+  methods on raw logits yet.
 - Split conformal only. No cross-conformal, conformalized quantile regression,
   or adaptive sets, and no PyTorch models in the demo.
 - The report's distribution-shift experiment is one synthetic feature shift;

@@ -99,6 +99,13 @@ def _validate_temperature(temperature, name="temperature"):
     return temperature
 
 
+def _softmax_scaled_logits(logits, inverse_temperatures):
+    scaled = logits * inverse_temperatures
+    row_max = np.max(scaled, axis=1, keepdims=True)
+    exp_values = np.exp(scaled - row_max)
+    return exp_values / exp_values.sum(axis=1, keepdims=True)
+
+
 def temperature_scale(probs, temperature):
     """Rescale probabilities with p_i^(1/T) / sum_j p_j^(1/T).
 
@@ -109,10 +116,30 @@ def temperature_scale(probs, temperature):
     temperature = _validate_temperature(temperature)
     with np.errstate(divide="ignore"):
         logits = np.log(probs)
-    scaled = logits / temperature
-    row_max = np.max(scaled, axis=1, keepdims=True)
-    exp_values = np.exp(scaled - row_max)
-    return exp_values / exp_values.sum(axis=1, keepdims=True)
+    return _softmax_scaled_logits(logits, 1.0 / temperature)
+
+
+def _validate_temperatures(temperatures, n_classes):
+    values = np.asarray(temperatures)
+    if values.ndim != 1 or values.shape[0] != n_classes:
+        raise ValueError(f"temperatures must have length {n_classes}")
+    return np.array(
+        [_validate_temperature(item, "temperatures") for item in temperatures]
+    )
+
+
+def class_temperature_scale(probs, temperatures):
+    """Rescale each class with its own temperature on log-probabilities.
+
+    Computes softmax_k(log(p_ik) / T_k), where temperatures holds one T per
+    class. Equal temperatures reduce to ``temperature_scale``. Zero
+    probabilities stay zero.
+    """
+    probs = validate_probabilities(probs)
+    temperatures = _validate_temperatures(temperatures, probs.shape[1])
+    with np.errstate(divide="ignore"):
+        logits = np.log(probs)
+    return _softmax_scaled_logits(logits, 1.0 / temperatures)
 
 
 def _scaled_nll(logits, labels, beta):
@@ -163,4 +190,73 @@ def fit_temperature(probs, labels, min_temperature=0.05, max_temperature=20.0):
             x2 = low + ratio * (high - low)
             f2 = _scaled_nll(logits, labels, x2)
     beta = (low + high) / 2.0
+    return 1.0 / beta
+
+
+def fit_class_temperatures(
+    probs, labels, min_temperature=0.05, max_temperature=20.0
+):
+    """Pick one temperature per class by minimizing negative log-likelihood.
+
+    Fits T_k for ``class_temperature_scale`` with every T_k in
+    [min_temperature, max_temperature]. The mean negative log-likelihood is
+    convex in beta = 1 / T, so a damped Newton method with box clipping finds
+    the optimum. It starts from the best scalar temperature, so its training
+    loss is never worse than ``fit_temperature``. Rows whose true-class
+    probability is zero are rejected.
+    """
+    probs = validate_probabilities(probs)
+    labels = validate_labels(labels, probs.shape[0], probs.shape[1])
+    min_temperature = _validate_temperature(min_temperature, "min_temperature")
+    max_temperature = _validate_temperature(max_temperature, "max_temperature")
+    if min_temperature >= max_temperature:
+        raise ValueError("min_temperature must be less than max_temperature")
+    true_probs = probs[np.arange(probs.shape[0]), labels]
+    if np.any(true_probs <= 0.0):
+        raise ValueError("true class probability must be positive")
+    with np.errstate(divide="ignore"):
+        logits = np.log(probs)
+    finite_logits = np.where(np.isfinite(logits), logits, 0.0)
+    n_samples, n_classes = probs.shape
+    low = 1.0 / max_temperature
+    high = 1.0 / min_temperature
+    scalar = fit_temperature(probs, labels, min_temperature, max_temperature)
+    beta = np.full(n_classes, 1.0 / scalar)
+    one_hot = np.eye(n_classes)
+
+    def evaluate(b):
+        loss = _scaled_nll(logits, labels, b)
+        scaled_probs = _softmax_scaled_logits(logits, b)
+        grad = np.mean((scaled_probs - one_hot[labels]) * finite_logits, axis=0)
+        weighted = scaled_probs * finite_logits
+        hess = np.diag(np.mean(scaled_probs * finite_logits**2, axis=0)) - (
+            weighted.T @ weighted
+        ) / n_samples
+        return loss, grad, hess
+
+    loss, grad, hess = evaluate(beta)
+    for _ in range(100):
+        blocked = ((beta <= low) & (grad > 0.0)) | ((beta >= high) & (grad < 0.0))
+        if np.max(np.abs(np.where(blocked, 0.0, grad))) < 1e-9:
+            break
+        try:
+            # a class that is zero in every row leaves a zero Hessian row
+            direction = -np.linalg.solve(hess + 1e-10 * one_hot, grad)
+        except np.linalg.LinAlgError:
+            direction = -grad
+        if not np.all(np.isfinite(direction)) or float(direction @ grad) >= 0.0:
+            direction = -grad
+        step = 1.0
+        accepted = False
+        for _ in range(50):
+            candidate = np.clip(beta + step * direction, low, high)
+            candidate_loss = _scaled_nll(logits, labels, candidate)
+            if candidate_loss < loss:
+                beta = candidate
+                loss, grad, hess = evaluate(beta)
+                accepted = True
+                break
+            step *= 0.5
+        if not accepted:
+            break
     return 1.0 / beta
